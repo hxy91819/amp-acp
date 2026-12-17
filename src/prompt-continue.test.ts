@@ -87,38 +87,46 @@ describe('AmpAcpAgent prompt() continue option', () => {
     expect(capturedCalls[0]!.options.mode).toBe('medium');
   });
 
-  it('passes an explicit model on a cold start and restores the pinned selection without resending flags', async () => {
+  it.each(['high', 'auto'])('restores %s effort after a cold start without resending creation flags', async (effort) => {
     const { buildAmpCliArgs } = await import('./amp-transport.js');
     const calls: string[][] = [];
-    const create = () => new AmpAcpAgent(mockClient, {
+    const value = 'vendor/example';
+    const discovered = { key: value, label: 'Example', description: 'Summary',
+      cliModel: { efforts: ['medium', 'high'], defaultEffort: 'medium' } };
+    const create = (online: boolean) => new AmpAcpAgent(mockClient, {
       name: 'cli',
       async *execute({ options }) {
         calls.push(buildAmpCliArgs(options));
         yield { type: 'system', subtype: 'init', session_id: threadId };
       },
     }, {
-      modeCatalog: async () => ({ modes: BUILTIN_AMP_MODES, acceptModelIds: true, diagnostic: 'offline' }),
+      modeCatalog: async () => online
+        ? { modes: [...BUILTIN_AMP_MODES, discovered], acceptModelIds: true }
+        : { modes: BUILTIN_AMP_MODES, acceptModelIds: true, diagnostic: 'offline' },
       threadStore: {
         load: async id => mappings.get(id) ?? null,
         save: async mapping => { mappings.set(mapping.sessionId, mapping); },
       },
     });
-    const first = create();
+    const first = create(false);
     const params = { cwd: '/tmp', mcpServers: [] };
     const { sessionId } = await first.newSession(params);
     const set = (value: string) => first.setSessionConfigOption({ sessionId, configId: 'amp-mode', value });
     for (const bad of ['invented', 'provider/bad model', '--flag/x']) await expect(set(bad)).rejects.toThrow();
-    const value = 'vendor/example';
     const selected = await set(value);
     expect(selected.configOptions.find(o => o.id === 'amp-mode')?.currentValue).toBe(value);
-    await first.setSessionConfigOption({ sessionId, configId: 'reasoning_effort', value: 'high' });
+    await first.setSessionConfigOption({ sessionId, configId: 'reasoning_effort', value: effort });
     const prompt = { sessionId, prompt: [{ type: 'text' as const, text: 'test' }] };
     await first.prompt(prompt);
-    expect(calls[0]!.join(' ')).toContain('--model vendor/example --effort high');
+    expect(calls[0]!.join(' ')).toContain('--model vendor/example');
+    if (effort === 'auto') expect(calls[0]).not.toContain('--effort');
+    else expect(calls[0]!.join(' ')).toContain('--effort high');
     expect(calls[0]).not.toContain('--mode');
-    const next = create();
+    expect(mappings.get(sessionId)?.effort).toBe(effort);
+    first.close();
+    const next = create(effort === 'auto');
     const resumed = await next.resumeSession({ ...params, sessionId });
-    expect(resumed.configOptions.find(o => o.id === 'reasoning_effort')?.currentValue).toBe('high');
+    expect(resumed.configOptions.find(o => o.id === 'reasoning_effort')?.currentValue).toBe(effort);
     expect(resumed.configOptions.find(o => o.id === 'amp-mode')?.currentValue).toBe(value);
     await next.prompt(prompt);
     expect(calls[1]).toContain(threadId);
