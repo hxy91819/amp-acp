@@ -16,6 +16,7 @@ export interface AmpThreadMapping {
   mode?: string;
   /** Last selected Amp mode, if persisted. */
   model?: string;
+  effort?: string;
   /** Last selected execution environment, if persisted. */
   executor?: string;
   /** Working directory the session ran in, if persisted. */
@@ -50,7 +51,7 @@ function validateMapping(value: unknown, expectedSessionId: string): AmpThreadMa
     threadId: mapping.threadId,
   };
   if (isAmpThreadId(mapping.forkSourceThreadId)) result.forkSourceThreadId = mapping.forkSourceThreadId;
-  for (const field of ['mode', 'model', 'executor', 'cwd'] as const) {
+  for (const field of ['mode', 'model', 'effort', 'executor', 'cwd'] as const) {
     const fieldValue = mapping[field];
     if (fieldValue === undefined) continue;
     if (typeof fieldValue !== 'string') {
