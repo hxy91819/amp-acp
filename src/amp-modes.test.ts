@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
-import { mkdtemp, mkdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -165,6 +165,67 @@ describe('createAmpModeCatalog', () => {
     process.env.AMP_API_KEY = 'fixture-a';
     now += 86_400_000;
     expect((await open()).modes.some(m => m.key === 'test/next')).toBe(false);
+  });
+
+  it('isolates logged-in snapshots by active account, server, working directory and CLI invocation', async () => {
+    const root = path.join(fixtureDir, 'login');
+    const one = path.join(root, 'one');
+    const two = path.join(root, 'two');
+    const data = path.join(root, 'amp');
+    for (const dir of [one, two, data]) await mkdir(dir, { recursive: true });
+    const cli = path.join(root, 'cli.js');
+    const alternate = path.join(root, 'other-bun');
+    await symlink(process.execPath, alternate);
+    await writeFile(cli, `const fs = require('fs'); fs.appendFileSync('calls', 'x');
+      console.log(fs.readFileSync('response', 'utf8'));`);
+    const server = 'https://ampcode.com/';
+    const other = 'https://other.example/';
+    const login = (user: string) => writeFile(path.join(data, 'accounts.json'), JSON.stringify({
+      active: { [server]: user, [other]: user },
+    }));
+    const respond = (cwd: string, id: string) => writeFile(path.join(cwd, 'response'), JSON.stringify({
+      models: [{ id, available: true }],
+    }));
+    let now = Date.now();
+    const models = async (cwd: string, command = process.execPath, args = [cli]) => {
+      const result = await createAmpModeCatalog({
+        modeSource: 'models', command, commandArgs: args, now: () => now,
+        modelCacheDirectory: path.join(root, 'cache'),
+        systemPluginDirectory: path.join(root, 'empty'), trustPluginDiscovery: false,
+      })(cwd);
+      return result.modes.map(m => m.key).filter(key => key.startsWith('fixture/'));
+    };
+    const env = ['XDG_DATA_HOME', 'AMP_URL', 'AMP_API_KEY'].map(key => [key, process.env[key]] as const);
+    try {
+      delete process.env.AMP_API_KEY;
+      delete process.env.AMP_URL;
+      process.env.XDG_DATA_HOME = root;
+      await login('alice');
+      await respond(one, 'fixture/one');
+      await respond(two, 'fixture/two');
+      expect(await models(one)).toEqual(['fixture/one']);
+      await writeFile(path.join(one, 'response'), 'offline');
+      expect(await models(one)).toEqual(['fixture/one']);
+      expect(await models(two)).toEqual(['fixture/two']);
+      await login('bob');
+      expect(await models(one)).toEqual([]);
+      await login('alice');
+      process.env.AMP_URL = other;
+      expect(await models(one)).toEqual([]);
+      delete process.env.AMP_URL;
+      expect(await models(one, alternate)).toEqual([]);
+      expect(await models(one, process.execPath, [cli, 'other'])).toEqual([]);
+      expect(await Bun.file(path.join(one, 'calls')).text()).toBe('xxxxx');
+      now += 60_001;
+      expect(await models(one)).toEqual(['fixture/one']);
+      expect(await Bun.file(path.join(one, 'calls')).text()).toBe('xxxxxx');
+      expect(await Bun.file(path.join(two, 'calls')).text()).toBe('x');
+    } finally {
+      for (const [key, value] of env) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 
   it('discovers static plugin metadata per working directory and preserves the built-in modes', async () => {
