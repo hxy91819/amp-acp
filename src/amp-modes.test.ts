@@ -180,8 +180,8 @@ describe('createAmpModeCatalog', () => {
       console.log(fs.readFileSync('response', 'utf8'));`);
     const server = 'https://ampcode.com/';
     const other = 'https://other.example/';
-    const login = (user: string) => writeFile(path.join(data, 'accounts.json'), JSON.stringify({
-      active: { [server]: user, [other]: user },
+    const login = (user: string, otherUser = user) => writeFile(path.join(data, 'accounts.json'), JSON.stringify({
+      active: { [server]: user, [other]: otherUser },
     }));
     const respond = (cwd: string, id: string) => writeFile(path.join(cwd, 'response'), JSON.stringify({
       models: [{ id, available: true }],
@@ -220,6 +220,19 @@ describe('createAmpModeCatalog', () => {
       expect(await models(one)).toEqual(['fixture/one']);
       expect(await Bun.file(path.join(one, 'calls')).text()).toBe('xxxxxx');
       expect(await Bun.file(path.join(two, 'calls')).text()).toBe('x');
+
+      process.env.AMP_URL = other;
+      await login('alice', 'bob');
+      await respond(two, 'fixture/bob');
+      expect(await models(two)).toEqual(['fixture/bob']);
+      await writeFile(path.join(two, 'response'), 'offline');
+      expect(await models(two)).toEqual(['fixture/bob']);
+      expect(await Bun.file(path.join(two, 'calls')).text()).toBe('xx');
+      await login('alice', 'carol');
+      expect(await models(two)).toEqual([]);
+      expect(await Bun.file(path.join(two, 'calls')).text()).toBe('xxx');
+      await login('alice', 'bob');
+      expect(await models(two)).toEqual(['fixture/bob']);
     } finally {
       for (const [key, value] of env) {
         if (value === undefined) delete process.env[key];
