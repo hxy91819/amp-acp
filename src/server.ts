@@ -446,7 +446,7 @@ export class AmpAcpAgent implements Agent {
       ampModeKey,
       localCli: this.transport.name === 'cli',
       acceptModelIds: modeCatalog.acceptModelIds === true,
-      effort: mapping.effort && EFFORTS.includes(mapping.effort) ? mapping.effort : undefined,
+      effort: mapping.effort && (mapping.effort === 'auto' || EFFORTS.includes(mapping.effort)) ? mapping.effort : undefined,
       ampModes: modes,
       modeDiscoveryDiagnostic: modeCatalog.diagnostic,
       modeLocked: mapping.threadId !== null,
@@ -566,7 +566,7 @@ If there are Cursor rules (in .cursor/rules/ or .cursorrules), Claude rules (CLA
       cwd: s.cwd,
       env: { TERM: 'dumb' },
       ...(transport.name === 'cli' && s.ampModes.find(mode => mode.key === s.ampModeKey)?.cliModel
-        ? { model: s.ampModeKey, effort: s.effort }
+        ? { model: s.ampModeKey, effort: s.effort === 'auto' ? undefined : s.effort }
         : { mode: s.ampModeKey }),
       executor: s.executor,
     };
@@ -748,10 +748,10 @@ If there are Cursor rules (in .cursor/rules/ or .cursorrules), Claude rules (CLA
         if (!efforts.length || (params.value !== 'auto' && !efforts.includes(params.value))) {
           throw RequestError.invalidParams(undefined, `Unsupported reasoning effort: ${params.value}`);
         }
-        const effort = params.value === 'auto' ? undefined : params.value;
+        const effort = params.value;
         if (s.modeLocked && effort !== s.effort) {
           const current = s.ampModes.find(mode => mode.key === s.ampModeKey)?.cliModel;
-          if (s.effort === undefined && effort === current?.defaultEffort) break;
+          if (s.effort === undefined && (effort === 'auto' || effort === current?.defaultEffort)) break;
           throw RequestError.invalidParams(undefined, 'Reasoning effort is fixed after the first prompt.');
         }
         s.effort = effort;
