@@ -313,14 +313,35 @@ async function readStaticPluginModes(entries: readonly PluginEntry[]): Promise<P
   return { modes, diagnostics };
 }
 
-function runAmpPluginsList(
+function parseModels(output: string): AmpModeOption[] {
+  const payload: unknown = JSON.parse(output);
+  const entries: unknown = payload && typeof payload === 'object' && Reflect.get(payload, 'models');
+  const models = new Map<string, AmpModeOption>();
+  if (Array.isArray(entries)) {
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object' || entry.available !== true) continue;
+      const { id, name, summary } = entry;
+      if (typeof id !== 'string' || !/^[^\s/]+\/\S+$/.test(id) || models.has(id)) continue;
+      models.set(id, {
+        key: id,
+        label: typeof name === 'string' && name.trim() ? name.trim() : id,
+        description: typeof summary === 'string' && summary.trim() ? summary.trim() : id,
+      });
+    }
+  }
+  if (!models.size) throw new Error('No available models');
+  return [...models.values()];
+}
+
+function runAmpDiscovery(
+  args: readonly string[],
   command: string,
   commandArgs: readonly string[],
   cwd: string,
   timeoutMs: number,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, [...commandArgs, 'plugins', 'list'], {
+    const child = spawn(command, [...commandArgs, ...args], {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -336,7 +357,7 @@ function runAmpPluginsList(
     };
     timer = setTimeout(() => {
       child.kill();
-      finish(() => reject(new Error(`\`${command} plugins list\` timed out after ${timeoutMs}ms`)));
+      finish(() => reject(new Error(`\`${command} ${args.join(' ')}\` timed out after ${timeoutMs}ms`)));
     }, timeoutMs);
 
     child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
@@ -348,14 +369,14 @@ function runAmpPluginsList(
         return;
       }
       const details = Buffer.concat(stderr).toString().trim();
-      reject(new Error(`\`${command} plugins list\` exited with code ${code}${details ? `: ${details}` : ''}`));
+      reject(new Error(`\`${command} ${args.join(' ')}\` exited with code ${code}${details ? `: ${details}` : ''}`));
     }));
   });
 }
 
 export interface AmpModeCatalogOptions {
   /** Defaults to AMP_ACP_MODE_SOURCE, or local. Remote follows the saved account Dial. */
-  modeSource?: 'local' | 'remote';
+  modeSource?: 'local' | 'remote' | 'models';
   /** Override remote discovery for embedding or tests. */
   readRemoteDial?: (cwd: string) => Promise<readonly string[]>;
   /** Amp CLI command; defaults to AMP_CLI_PATH or `amp`. */
@@ -439,8 +460,8 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
   const cache = new Map<string, { expiresAt: number; promise: Promise<AmpModeCatalogResult> }>();
 
   const discover = async (cwd: string): Promise<AmpModeCatalogResult> => {
-    if (modeSource !== 'local' && modeSource !== 'remote') {
-      throw new Error('AMP_ACP_MODE_SOURCE must be local or remote.');
+    if (modeSource !== 'local' && modeSource !== 'remote' && modeSource !== 'models') {
+      throw new Error('AMP_ACP_MODE_SOURCE must be local, models or remote.');
     }
     const remoteKeys = modeSource === 'remote' ? await readRemoteDial(cwd) : undefined;
     if (remoteKeys?.length === 0) throw new Error('The saved remote Amp Dial is empty.');
@@ -461,7 +482,7 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
       try {
         const output = options.listPluginsOutput
           ? await options.listPluginsOutput(cwd)
-          : await runAmpPluginsList(command, commandArgs, cwd, timeoutMs);
+          : await runAmpDiscovery(['plugins', 'list'], command, commandArgs, cwd, timeoutMs);
         pluginModes.push(...parsePluginAgentModeKeys(output).map((key) => ({
           key,
           label: key,
@@ -475,6 +496,15 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
     }
 
     const discoveredModes = mergePluginModes(pluginModes, diagnostics);
+    if (modeSource === 'models') {
+      try {
+        const output = await runAmpDiscovery(['models', '--json'], command, commandArgs, cwd, timeoutMs);
+        const keys = new Set(discoveredModes.map(mode => mode.key));
+        discoveredModes.push(...parseModels(output).filter(model => !keys.has(model.key)));
+      } catch {
+        diagnostics.push('Could not load available models from `amp models --json`.');
+      }
+    }
     // The authenticated remote Dial is authoritative, including modes whose
     // plugins Amp downloads only when it starts. Static metadata supplies labels
     // when available; it must not hide newly saved remote modes.
@@ -492,7 +522,7 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
   return (cwd) => {
     // The remote reader owns the shared Dial cache. Rebuild local labels for
     // each new/resumed session; existing sessions keep their own catalog.
-    if (modeSource !== 'local') {
+    if (modeSource === 'remote') {
       return discover(cwd).catch((error: unknown) => ({
         modes: [],
         diagnostic: `Remote Amp Dial discovery failed: ${errorMessage(error)}`,

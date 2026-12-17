@@ -167,6 +167,10 @@ Set `AMP_ACP_TRUST_PLUGIN_DISCOVERY=1` only when every project, personal, and wo
 
 The selector value is the plugin mode's stable key, which amp-acp passes to Amp as `--mode <key>`. A plugin label is UI metadata and a plugin's underlying `provider/model` ID belongs to its agent definition; amp-acp does not infer either from a key or change model routing itself. A value that was not advertised for the session is rejected rather than silently falling back to another mode. Amp fixes the mode when the first prompt starts, so choose it before sending that prompt.
 
+### Selecting installed CLI models
+
+Set `AMP_ACP_MODE_SOURCE=models` to append the available entries from `amp models --json` to the local modes. The adapter passes the selected `provider/name` unchanged to Amp's `--mode` option. New sessions reuse a successful catalog for up to 60 seconds per working directory. If discovery fails, local modes remain available and the next session retries. `AMP_ACP_MODE_KEYS` can filter the combined list.
+
 ### Following your remote Dial
 
 Set `AMP_ACP_MODE_SOURCE=remote` to use the Dial saved in your Amp account:

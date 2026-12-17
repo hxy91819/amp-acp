@@ -65,6 +65,25 @@ describe('createAmpModeCatalog', () => {
     else process.env.AMP_ACP_MODE_SOURCE = originalModeSource;
   });
 
+  it('refreshes available CLI models alongside modes and retries malformed output', async () => {
+    const cli = path.join(fixtureDir, 'models.js');
+    await writeFile(cli, `if (process.argv.slice(2).join(' ') !== 'models --json') process.exit(1);
+      console.log(require('fs').readFileSync('catalog', 'utf8'));`);
+    const file = path.join(projectWithPlugin, 'catalog');
+    const catalog = createAmpModeCatalog({ modeSource: 'models', command: process.execPath, commandArgs: [cli] });
+    await writeFile(file, 'broken');
+    expect((await catalog(projectWithPlugin)).modes).toContainEqual(syntheticMode);
+    await writeFile(file, JSON.stringify({ models: [
+      { id: 'vendor/new', name: 'New', available: true },
+      { id: 'vendor/hidden', name: 'Hidden', available: false },
+      { id: 'vendor/new', name: 'Duplicate', available: true },
+      null,
+    ] }));
+    const { modes } = await catalog(projectWithPlugin);
+    expect(modes.map(m => m.key)).toEqual([...BUILTIN_AMP_MODES.map(m => m.key), syntheticMode.key, 'vendor/new']);
+    expect(modes.at(-1)?.label).toBe('New');
+  });
+
   it('discovers static plugin metadata per working directory and preserves the built-in modes', async () => {
     const catalog = createAmpModeCatalog({
       systemPluginDirectory: path.join(fixtureDir, 'no-system-plugin'),
