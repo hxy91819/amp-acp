@@ -29,6 +29,8 @@ export interface AmpExecutionOptions {
   cwd: string;
   env?: Record<string, string>;
   mode?: AmpMode;
+  model?: string;
+  effort?: string;
   executor?: 'local' | 'orb';
   project?: string;
   dangerouslyAllowAll?: boolean;
@@ -169,7 +171,13 @@ export function buildAmpCliArgs(options: AmpExecutionOptions): string[] {
 
   args.push('--execute', '--stream-json', '--stream-json-input');
   args.push('--no-archive-after-execute');
-  if (options.mode) args.push('--mode', options.mode);
+  if (options.model) {
+    // Amp pins both flags at creation and rejects them on threads continue.
+    if (!options.continue) {
+      args.push('--model', options.model);
+      if (options.effort) args.push('--effort', options.effort);
+    }
+  } else if (options.mode) args.push('--mode', options.mode);
   if (options.dangerouslyAllowAll) args.push('--dangerously-allow-all');
   if (options.mcpConfig) args.push('--mcp-config', JSON.stringify(options.mcpConfig));
 

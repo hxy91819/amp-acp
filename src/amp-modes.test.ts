@@ -108,6 +108,7 @@ describe('createAmpModeCatalog', () => {
       }
       await writeFile(file, JSON.stringify({ models: [
         { id: 'vendor/new', name: 'New', available: true },
+        { id: 'vendor/top', name: 'Top', available: true, topModel: true, efforts: ['low', 'high'], defaultEffort: 'high' },
         { id: 'vendor/hidden', name: 'Hidden', available: false },
         { id: 'vendor/new', name: 'Duplicate', available: true },
         { id: 'vendor/local', name: 'Conflict', available: true },
@@ -116,7 +117,8 @@ describe('createAmpModeCatalog', () => {
         null,
       ] }));
       const { modes } = await catalog(project);
-      expect(modes.map(m => m.key)).toEqual([...BUILTIN_AMP_MODES.map(m => m.key), 'vendor/local', 'vendor/new']);
+      expect(modes.map(m => m.key)).toEqual(['vendor/top', ...BUILTIN_AMP_MODES.map(m => m.key), 'vendor/local', 'vendor/new']);
+      expect(modes[0]?.cliModel).toEqual({ topModel: true, efforts: ['low', 'high'], defaultEffort: 'high' });
       expect(modes.at(-1)?.label).toBe('New');
     } finally {
       for (const [key, value] of original) if (value !== undefined) process.env[key] = value;
@@ -129,7 +131,7 @@ describe('createAmpModeCatalog', () => {
     await writeFile(cli, `const fs = require('fs'); fs.appendFileSync('calls', 'x');
       console.log(fs.readFileSync('response', 'utf8'));`);
     const file = path.join(projectWithoutPlugin, 'response');
-    const respond = (id: string) => writeFile(file, JSON.stringify({ models: [{ id, available: true }] }));
+    const respond = (id: string) => writeFile(file, JSON.stringify({ models: [{ id, available: true, efforts: ['high'], defaultEffort: 'high' }] }));
     let now = Date.now();
     const catalog = () => createAmpModeCatalog({
       modeSource: 'models', command: process.execPath, commandArgs: [cli],
@@ -148,6 +150,7 @@ describe('createAmpModeCatalog', () => {
     const stale = await open();
     expect(stale.modes.at(-1)?.key).toBe('test/first');
     expect(stale.diagnostic).toContain('cached');
+    expect(stale.modes.at(-1)?.cliModel?.efforts).toEqual(['high']);
     await respond('test/next');
     now += 29_999;
     expect((await open()).modes.at(-1)?.key).toBe('test/first');

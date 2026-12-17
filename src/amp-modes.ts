@@ -11,10 +11,18 @@ export interface AmpModeOption {
   key: string;
   label: string;
   description: string;
+  cliModel?: { topModel?: boolean; efforts?: string[]; defaultEffort?: string };
+}
+
+export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+export function isModelId(id: string): boolean {
+  return /^[a-z0-9][\w.-]*\/[a-z0-9][\w.:+@/-]*$/i.test(id);
 }
 
 export interface AmpModeCatalogResult {
   modes: readonly AmpModeOption[];
+  acceptModelIds?: boolean;
   /** A message suitable for an ACP config-option description when discovery is incomplete. */
   diagnostic?: string;
 }
@@ -322,8 +330,14 @@ function parseModels(output: string): AmpModeOption[] {
     for (const entry of entries) {
       if (!entry || typeof entry !== 'object' || entry.available !== true) continue;
       const { id, name, summary } = entry;
-      if (typeof id !== 'string' || !/^[^\s/]+\/\S+$/.test(id) || models.has(id)) continue;
+      if (typeof id !== 'string' || !isModelId(id) || models.has(id)) continue;
+      const efforts = Array.isArray(entry.efforts) ? EFFORTS.filter(value => entry.efforts.includes(value)) : undefined;
       models.set(id, {
+        cliModel: {
+          topModel: entry.topModel === true,
+          efforts,
+          defaultEffort: efforts?.includes(entry.defaultEffort) ? entry.defaultEffort : undefined,
+        },
         key: id,
         label: typeof name === 'string' && name.trim() ? name.trim() : id,
         description: typeof summary === 'string' && summary.trim() ? summary.trim() : id,
@@ -516,6 +530,10 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
         description: 'Mode from your saved remote Amp Dial. Amp owns its model and tool configuration.',
       })
       : selectVisibleModes(discoveredModes, visibleModeKeys, diagnostics);
+    if (modeSource === 'models' && visibleModeKeys === undefined) {
+      modes.sort((a, b) => Number(!!b.cliModel?.topModel) - Number(!!a.cliModel?.topModel));
+      return { modes, acceptModelIds: true, diagnostic: diagnostics.join(' ') || undefined };
+    }
     return diagnostics.length > 0 ? { modes, diagnostic: diagnostics.join(' ') } : { modes };
   };
 

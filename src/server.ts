@@ -37,7 +37,7 @@ import {
   type AmpThreadLifecycleOptions,
   type AmpTransport,
 } from './amp-transport.js';
-import { createAmpModeCatalog, type AmpModeCatalog, type AmpModeOption } from './amp-modes.js';
+import { createAmpModeCatalog, EFFORTS, isModelId, type AmpModeCatalog, type AmpModeOption } from './amp-modes.js';
 import { convertAcpMcpServersToAmpConfig, type AmpMcpConfig } from './mcp-config.js';
 import {
   FileThreadMappingStore,
@@ -72,8 +72,17 @@ function isExecutor(executor: string): executor is Executor {
   return EXECUTORS.some((candidate) => candidate === executor);
 }
 
-function buildSessionConfigOptions(s: Pick<SessionState, 'mode' | 'ampModeKey' | 'ampModes' | 'modeDiscoveryDiagnostic' | 'executor'>): SessionConfigOption[] {
-  return [
+function explicitModel(key: string): AmpModeOption {
+  return { key, label: key, description: 'Explicit model resolved by Amp.', cliModel: {} };
+}
+
+function modelEfforts(s: SessionState): string[] {
+  const model = s.ampModes.find(mode => mode.key === s.ampModeKey)?.cliModel;
+  return model && s.localCli && s.executor === 'local' ? model.efforts ?? EFFORTS : [];
+}
+
+function buildSessionConfigOptions(s: SessionState): SessionConfigOption[] {
+  const options: SessionConfigOption[] = [
     {
       type: 'select',
       id: CONFIG_EXECUTOR,
@@ -126,11 +135,21 @@ function buildSessionConfigOptions(s: Pick<SessionState, 'mode' | 'ampModeKey' |
       currentValue: s.ampModeKey,
       options: s.ampModes.map((mode) => ({
         value: mode.key,
-        name: mode.label,
+        name: mode.cliModel?.topModel ? `★ ${mode.label}` : mode.label,
         description: mode.description,
       })),
     },
   ];
+  const efforts = modelEfforts(s);
+  if (efforts.length) {
+    const model = s.ampModes.find(mode => mode.key === s.ampModeKey)?.cliModel;
+    options.push({
+      type: 'select', id: 'reasoning_effort', category: 'thought_level', name: 'Reasoning Effort',
+      currentValue: s.effort ?? model?.defaultEffort ?? 'auto',
+      options: ['auto', ...efforts].map(value => ({ value, name: value === 'auto' ? 'Auto' : value })),
+    });
+  }
+  return options;
 }
 
 interface SessionState {
@@ -142,7 +161,9 @@ interface SessionState {
   active: boolean;
   processStarted: boolean;
   mode: PermissionMode;
-  /** Stable Amp mode key. This is distinct from the mode's display label and model ID. */
+  localCli: boolean;
+  acceptModelIds: boolean;
+  effort?: string;
   ampModeKey: string;
   ampModes: readonly AmpModeOption[];
   modeDiscoveryDiagnostic?: string;
@@ -282,6 +303,8 @@ export class AmpAcpAgent implements Agent {
       processStarted: false,
       mode: 'default',
       executor: 'local',
+      localCli: this.transport.name === 'cli',
+      acceptModelIds: modeCatalogResult.acceptModelIds === true,
       ampModeKey: defaultAmpMode.key,
       ampModes: modeCatalogResult.modes,
       modeDiscoveryDiagnostic: modeCatalogResult.diagnostic,
@@ -315,6 +338,7 @@ export class AmpAcpAgent implements Agent {
       forkSourceThreadId: sourceThreadId,
       mode: source.mode,
       model: source.ampModeKey,
+      effort: source.effort,
       executor: source.executor,
       cwd: source.cwd,
     }, params);
@@ -398,7 +422,11 @@ export class AmpAcpAgent implements Agent {
         `No configured Amp modes were discovered for this session.${detail}`,
       );
     }
-    if (mapping.model && !modeCatalog.modes.some((mode) => mode.key === mapping.model)) {
+    let modes = modeCatalog.modes;
+    if (mapping.model && modeCatalog.acceptModelIds && isModelId(mapping.model) && !modes.some(m => m.key === mapping.model)) {
+      modes = [...modes, explicitModel(mapping.model)];
+    }
+    if (mapping.model && !modes.some((mode) => mode.key === mapping.model)) {
       throw RequestError.invalidParams(
         { configId: CONFIG_AMP_MODE, value: mapping.model },
         `The persisted Amp mode ${mapping.model} is not available for this session.`,
@@ -416,7 +444,10 @@ export class AmpAcpAgent implements Agent {
       processStarted: false,
       mode: mapping.mode && isPermissionMode(mapping.mode) ? mapping.mode : 'default',
       ampModeKey,
-      ampModes: modeCatalog.modes,
+      localCli: this.transport.name === 'cli',
+      acceptModelIds: modeCatalog.acceptModelIds === true,
+      effort: mapping.effort && EFFORTS.includes(mapping.effort) ? mapping.effort : undefined,
+      ampModes: modes,
       modeDiscoveryDiagnostic: modeCatalog.diagnostic,
       modeLocked: mapping.threadId !== null,
       executor: mapping.executor && isExecutor(mapping.executor) ? mapping.executor : 'local',
@@ -433,6 +464,7 @@ export class AmpAcpAgent implements Agent {
       forkSourceThreadId: s.forkSourceThreadId,
       mode: s.mode,
       model: s.ampModeKey,
+      effort: s.effort,
       executor: s.executor,
       cwd: s.cwd,
     });
@@ -533,7 +565,9 @@ If there are Cursor rules (in .cursor/rules/ or .cursorrules), Claude rules (CLA
     const options: AmpExecutionOptions = {
       cwd: s.cwd,
       env: { TERM: 'dumb' },
-      mode: s.ampModeKey,
+      ...(transport.name === 'cli' && s.ampModes.find(mode => mode.key === s.ampModeKey)?.cliModel
+        ? { model: s.ampModeKey, effort: s.effort }
+        : { mode: s.ampModeKey }),
       executor: s.executor,
     };
 
@@ -650,7 +684,9 @@ If there are Cursor rules (in .cursor/rules/ or .cursorrules), Claude rules (CLA
       console.error('[amp] Execution error:', err);
       if (err instanceof RequestError) throw err;
       const details = err instanceof Error ? err.message : String(err);
-      throw RequestError.internalError({ details }, details);
+      const message = options.model && !s.threadId && !options.continue
+        ? `Amp could not start a thread with model ${options.model}: ${details}` : details;
+      throw RequestError.internalError({ details }, message);
     } finally {
       if (s.controller === controller) {
         s.active = false;
@@ -695,6 +731,7 @@ If there are Cursor rules (in .cursor/rules/ or .cursorrules), Claude rules (CLA
         if (!isExecutor(params.value)) {
           throw new Error(`Unsupported execution environment: ${params.value}`);
         }
+        if (s.executor !== params.value) s.effort = undefined;
         s.executor = params.value;
         break;
       case CONFIG_PERMISSION:
@@ -706,17 +743,36 @@ If there are Cursor rules (in .cursor/rules/ or .cursorrules), Claude rules (CLA
         }
         s.mode = params.value;
         break;
+      case 'reasoning_effort': {
+        const efforts = modelEfforts(s);
+        if (!efforts.length || (params.value !== 'auto' && !efforts.includes(params.value))) {
+          throw RequestError.invalidParams(undefined, `Unsupported reasoning effort: ${params.value}`);
+        }
+        const effort = params.value === 'auto' ? undefined : params.value;
+        if (s.modeLocked && effort !== s.effort) {
+          const current = s.ampModes.find(mode => mode.key === s.ampModeKey)?.cliModel;
+          if (s.effort === undefined && effort === current?.defaultEffort) break;
+          throw RequestError.invalidParams(undefined, 'Reasoning effort is fixed after the first prompt.');
+        }
+        s.effort = effort;
+        break;
+      }
       case CONFIG_AMP_MODE:
-        if (s.modeLocked) {
+        if (s.modeLocked && params.value !== s.ampModeKey) {
           throw RequestError.invalidParams(
             { configId: params.configId, value: params.value },
             'Amp mode is fixed after the first prompt. Start a new session to select a different mode.',
           );
         }
-        const modeValue = params.value.trim().toLowerCase();
-        const matches = s.ampModes.filter((mode) =>
-          mode.key.toLowerCase() === modeValue || mode.label.toLowerCase() === modeValue,
-        );
+        const value = params.value.trim();
+        const modeValue = value.toLowerCase();
+        const matches = s.ampModes.filter((mode) => mode.key.toLowerCase() === modeValue);
+        if (!matches.length && s.acceptModelIds && isModelId(value)) {
+          const model = explicitModel(value);
+          s.ampModes = [...s.ampModes, model];
+          matches.push(model);
+        }
+        if (!matches.length) matches.push(...s.ampModes.filter(mode => mode.label.toLowerCase() === modeValue));
         if (matches.length !== 1) {
           throw RequestError.invalidParams(
             { configId: params.configId, value: params.value },
@@ -730,8 +786,7 @@ If there are Cursor rules (in .cursor/rules/ or .cursorrules), Claude rules (CLA
             `Unsupported Amp mode: ${params.value}.`,
           );
         }
-        // Preserve the stable key: labels are for display, and model IDs belong
-        // to the plugin definition rather than to this ACP adapter.
+        if (s.ampModeKey !== selectedMode.key) s.effort = undefined;
         s.ampModeKey = selectedMode.key;
         break;
       default:

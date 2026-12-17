@@ -87,6 +87,68 @@ describe('AmpAcpAgent prompt() continue option', () => {
     expect(capturedCalls[0]!.options.mode).toBe('medium');
   });
 
+  it('passes an explicit model on a cold start and restores the pinned selection without resending flags', async () => {
+    const { buildAmpCliArgs } = await import('./amp-transport.js');
+    const calls: string[][] = [];
+    const create = () => new AmpAcpAgent(mockClient, {
+      name: 'cli',
+      async *execute({ options }) {
+        calls.push(buildAmpCliArgs(options));
+        yield { type: 'system', subtype: 'init', session_id: threadId };
+      },
+    }, {
+      modeCatalog: async () => ({ modes: BUILTIN_AMP_MODES, acceptModelIds: true, diagnostic: 'offline' }),
+      threadStore: {
+        load: async id => mappings.get(id) ?? null,
+        save: async mapping => { mappings.set(mapping.sessionId, mapping); },
+      },
+    });
+    const first = create();
+    const params = { cwd: '/tmp', mcpServers: [] };
+    const { sessionId } = await first.newSession(params);
+    const set = (value: string) => first.setSessionConfigOption({ sessionId, configId: 'amp-mode', value });
+    for (const bad of ['invented', 'provider/bad model', '--flag/x']) await expect(set(bad)).rejects.toThrow();
+    const value = 'vendor/example';
+    const selected = await set(value);
+    expect(selected.configOptions.find(o => o.id === 'amp-mode')?.currentValue).toBe(value);
+    await first.setSessionConfigOption({ sessionId, configId: 'reasoning_effort', value: 'high' });
+    const prompt = { sessionId, prompt: [{ type: 'text' as const, text: 'test' }] };
+    await first.prompt(prompt);
+    expect(calls[0]!.join(' ')).toContain('--model vendor/example --effort high');
+    expect(calls[0]).not.toContain('--mode');
+    const next = create();
+    const resumed = await next.resumeSession({ ...params, sessionId });
+    expect(resumed.configOptions.find(o => o.id === 'reasoning_effort')?.currentValue).toBe('high');
+    expect(resumed.configOptions.find(o => o.id === 'amp-mode')?.currentValue).toBe(value);
+    await next.prompt(prompt);
+    expect(calls[1]).toContain(threadId);
+    for (const arg of ['--model', '--effort', '--mode']) expect(calls[1]).not.toContain(arg);
+  });
+
+  it('keeps Top labels out of model IDs, respects filtered catalogs and reports creation errors', async () => {
+    const model = { key: 'vendor/chosen', label: 'Example', description: 'Summary',
+      cliModel: { topModel: true, efforts: ['low', 'high'], defaultEffort: 'high' } };
+    const client = new AmpAcpAgent(mockClient, {
+      name: 'cli',
+      async *execute({ options }) {
+        expect(options.model).toBe(model.key);
+        expect(options.effort).toBe('low');
+        throw new Error('creation failed');
+      },
+    }, { modeCatalog: async () => ({ modes: [model, ...BUILTIN_AMP_MODES] }) });
+    const { sessionId, configOptions } = await client.newSession({ cwd: '/tmp', mcpServers: [] });
+    expect(configOptions.find(o => o.id === 'amp-mode')).toMatchObject({ currentValue: 'medium' });
+    const set = (configId: string, value: string) => client.setSessionConfigOption({ sessionId, configId, value });
+    await expect(set('amp-mode', 'vendor/filtered')).rejects.toThrow('Unsupported Amp mode');
+    const selected = await set('amp-mode', model.key);
+    const selector = selected.configOptions.find(o => o.id === 'amp-mode');
+    expect(selector?.options[0]).toMatchObject({ name: '★ Example', value: model.key });
+    expect(selected.configOptions.find(o => o.category === 'thought_level')?.currentValue).toBe('high');
+    await expect(set('reasoning_effort', 'medium')).rejects.toThrow('Unsupported reasoning effort');
+    await set('reasoning_effort', 'low');
+    await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: 'test' }] })).rejects.toThrow('vendor/chosen: creation failed');
+  });
+
   it('passes selected Amp mode to the SDK', async () => {
     const session = await agent.newSession({ cwd: '/tmp', mcpServers: [] });
     await agent.setSessionConfigOption({ sessionId: session.sessionId, configId: 'amp-mode', value: 'ultra' });

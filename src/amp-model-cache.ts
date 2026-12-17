@@ -62,8 +62,8 @@ export async function loadModels(file: string | undefined, ttl: number, now: () 
   }
   try {
     const models = parse(await fetchModels());
-    if (file) await save(file, { fetchedAt: now(), models: models.map(({ key, label, description }) => ({
-      id: key, name: label, summary: description, available: true,
+    if (file) await save(file, { fetchedAt: now(), models: models.map(({ key, label, description, cliModel }) => ({
+      id: key, name: label, summary: description, available: true, ...cliModel,
     })) });
     return { models, stale: false };
   } catch {
