@@ -169,7 +169,7 @@ The selector value is the plugin mode's stable key, which amp-acp passes to Amp 
 
 ### Selecting installed CLI models
 
-Set `AMP_ACP_MODE_SOURCE=models` to append the available entries from `amp models --json` to the local modes. The adapter passes the selected `provider/name` unchanged to Amp's `--mode` option. New sessions reuse a successful catalog for up to 60 seconds per working directory. If discovery fails, local modes remain available and the next session retries. `AMP_ACP_MODE_KEYS` can filter the combined list.
+Set `AMP_ACP_MODE_SOURCE=models` to append the available entries from `amp models --json` to the local modes. The adapter passes the selected `provider/name` unchanged to Amp's `--mode` option. New sessions share a successful catalog for 60 seconds across adapter processes for the same account, server, CLI and working directory. If discovery fails, the adapter keeps the last successful models for up to 24 hours from their original fetch and waits 30 seconds before retrying on the next session. Local modes remain available on a cold start. The private cache under `$XDG_CACHE_HOME/amp-acp/models` (default `~/.cache/amp-acp/models`) is best effort and requires an identifiable active account or `AMP_API_KEY`. `AMP_ACP_MODE_KEYS` can filter the combined list.
 
 ### Following your remote Dial
 

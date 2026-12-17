@@ -3,6 +3,7 @@ import type { Dirent } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { loadModels, modelCacheFile } from './amp-model-cache.js';
 import { createRemoteDialReader } from './amp-remote-dial.js';
 
 /** A selectable Amp mode. `key` is the execution value; `label` is UI-only. */
@@ -386,6 +387,8 @@ export interface AmpModeCatalogOptions {
   timeoutMs?: number;
   /** Cache successful discovery per working directory for this duration. Defaults to 60 seconds. */
   cacheTtlMs?: number;
+  modelCacheDirectory?: string | false;
+  now?: () => number;
   /** Overrides the default system plugin directory; mainly for tests. */
   systemPluginDirectory?: string;
   /** Additional Personal Plugin locations, processed above Workspace plugins. */
@@ -459,7 +462,7 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
   const readRemoteDial = options.readRemoteDial ?? createRemoteDialReader({ command, commandArgs, timeoutMs });
   const cache = new Map<string, { expiresAt: number; promise: Promise<AmpModeCatalogResult> }>();
 
-  const discover = async (cwd: string): Promise<AmpModeCatalogResult> => {
+  const discover = async (cwd: string, file?: string): Promise<AmpModeCatalogResult> => {
     const remoteKeys = modeSource === 'remote' ? await readRemoteDial(cwd) : undefined;
     if (remoteKeys?.length === 0) throw new Error('The saved remote Amp Dial is empty.');
     const diagnostics: string[] = [];
@@ -494,13 +497,13 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
 
     const discoveredModes = mergePluginModes(pluginModes, diagnostics);
     if (modeSource === 'models') {
-      try {
-        const output = await runAmpDiscovery(['models', '--json'], command, commandArgs, cwd, timeoutMs);
-        const keys = new Set(discoveredModes.map(mode => mode.key));
-        discoveredModes.push(...parseModels(output).filter(model => !keys.has(model.key)));
-      } catch {
-        diagnostics.push('Could not load available models from `amp models --json`.');
-      }
+      const { models, stale } = await loadModels(file, cacheTtlMs, options.now ?? Date.now, parseModels,
+        () => runAmpDiscovery(['models', '--json'], command, commandArgs, cwd, timeoutMs));
+      const keys = new Set(discoveredModes.map(mode => mode.key));
+      discoveredModes.push(...models.filter(model => !keys.has(model.key)));
+      if (stale) diagnostics.push(models.length
+        ? 'Using cached models because `amp models --json` failed.'
+        : 'Could not load available models from `amp models --json`.');
     }
     // The authenticated remote Dial is authoritative, including modes whose
     // plugins Amp downloads only when it starts. Static metadata supplies labels
@@ -516,7 +519,8 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
     return diagnostics.length > 0 ? { modes, diagnostic: diagnostics.join(' ') } : { modes };
   };
 
-  return (cwd) => {
+  const pending = new Map<string, Promise<AmpModeCatalogResult>>();
+  return async (cwd) => {
     if (modeSource !== 'local' && modeSource !== 'remote' && modeSource !== 'models') {
       return Promise.resolve({ modes: [], diagnostic: 'AMP_ACP_MODE_SOURCE must be local, models or remote.' });
     }
@@ -527,6 +531,15 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
         modes: [],
         diagnostic: `Remote Amp Dial discovery failed: ${errorMessage(error)}`,
       }));
+    }
+    if (modeSource === 'models') {
+      const file = await modelCacheFile(options.modelCacheDirectory, command, commandArgs, cwd);
+      const key = file ?? cwd;
+      const active = pending.get(key);
+      if (active) return active;
+      const request = discover(cwd, file).finally(() => pending.delete(key));
+      pending.set(key, request);
+      return request;
     }
     const cached = cache.get(cwd);
     if (cached && cached.expiresAt > Date.now()) return cached.promise;
