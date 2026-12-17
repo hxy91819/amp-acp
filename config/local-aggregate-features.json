@@ -24,7 +24,7 @@
       ],
       "relatedIssues": [],
       "disposition": "reported",
-      "reason": "Upstream #61 remains open; the maintainer endorsed the approach and requested a PR after rebasing it over Orb execution and durable thread mapping."
+      "reason": "The maintainer closed #61 after merging their own cancel-then-prompt steering implementation in #91."
     },
     {
       "branch": "fix/amp-persistent-steer-v0.10",
@@ -42,7 +42,7 @@
       ],
       "relatedIssues": [],
       "disposition": "reported",
-      "reason": "Upstream #61 remains open; the maintainer endorsed the steering design, while the fork retains the follow-up persistence and cancellation hardening needed on the current upstream baseline."
+      "reason": "Upstream #91 closed #61 with opt-in persistent steering. The fork retains its persistence and cancellation changes pending a full compatibility comparison."
     },
     {
       "branch": "fix/amp-plugin-mode-discovery-v0.10",
@@ -171,10 +171,16 @@
         "aggregateCommit": "dd985782cdb7b1ecd4a808708f9fd207d41bad93"
       },
       "specIssue": null,
-      "upstreamFeedback": [],
+      "upstreamFeedback": [
+        {
+          "repository": "tao12345666333/amp-acp",
+          "number": 124,
+          "feedbackUrl": "https://github.com/tao12345666333/amp-acp/pull/124"
+        }
+      ],
       "relatedIssues": [],
-      "disposition": "internal",
-      "reason": "Reuse the last successful CLI catalog during temporary failures and limit retries across sessions."
+      "disposition": "reported",
+      "reason": "PR #124 adapts stale catalog reuse and retry backoff to the upstream in-memory cache. Cross-process snapshots remain local to this fork."
     }
   ]
 }
