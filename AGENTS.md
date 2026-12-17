@@ -48,6 +48,12 @@ Canonical documentation:
 | Release or publishing | Maybe | No | `docs/npm-oidc-trusted-publishing.md` |
 | Rename or removal | Yes | Yes | Affected docs |
 
+## Upstream pull requests
+
+The owner has granted standing approval to open and update pull requests against `tao12345666333/amp-acp`. For each upstream-ready change, check for an existing fix or PR, then submit the reviewed and tested change directly without asking again. This project-specific approval overrides the per-PR confirmation step in `$open-source-fork-maintenance`.
+
+Use a focused branch based on the upstream target branch, push it to `origin`, and open the PR from the personal fork. Keep aggregate history, local configuration and fork-only changes out of the PR. Record the PR link in the local feature registry and report its CI status. Separate issue, comment, merge and deployment permissions remain unchanged.
+
 <!-- open-source-fork-maintenance:start -->
 ## Local aggregate fork maintenance
 
