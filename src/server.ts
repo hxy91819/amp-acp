@@ -749,9 +749,11 @@ If there are Cursor rules (in .cursor/rules/ or .cursorrules), Claude rules (CLA
           throw RequestError.invalidParams(undefined, `Unsupported reasoning effort: ${params.value}`);
         }
         const effort = params.value;
-        if (s.modeLocked && effort !== s.effort) {
+        // Legacy threads without a stored effort already delegate to Amp.
+        // Remember an explicit Auto, but leave a replay of the displayed default unset.
+        if (s.modeLocked && effort !== (s.effort ?? 'auto')) {
           const current = s.ampModes.find(mode => mode.key === s.ampModeKey)?.cliModel;
-          if (s.effort === undefined && (effort === 'auto' || effort === current?.defaultEffort)) break;
+          if (s.effort === undefined && effort === current?.defaultEffort) break;
           throw RequestError.invalidParams(undefined, 'Reasoning effort is fixed after the first prompt.');
         }
         s.effort = effort;

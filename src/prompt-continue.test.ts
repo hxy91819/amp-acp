@@ -133,6 +133,35 @@ describe('AmpAcpAgent prompt() continue option', () => {
     for (const arg of ['--model', '--effort', '--mode']) expect(calls[1]).not.toContain(arg);
   });
 
+  it('records Auto selected after resuming a thread with no stored effort', async () => {
+    const sessionId = 'S-legacy-123456';
+    const model = { key: 'vendor/example', label: 'Example', description: 'Summary',
+      cliModel: { efforts: ['medium', 'high'], defaultEffort: 'medium' } };
+    mappings.set(sessionId, { sessionId, threadId, model: model.key });
+    const create = () => new AmpAcpAgent(mockClient, createAmpTransport('cli'), {
+      modeCatalog: async () => ({ modes: [model] }),
+      threadStore: {
+        load: async id => mappings.get(id) ?? null,
+        save: async mapping => { mappings.set(mapping.sessionId, mapping); },
+      },
+    });
+    const params = { sessionId, cwd: '/tmp', mcpServers: [] };
+    const resumed = create();
+    const initial = await resumed.resumeSession(params);
+    expect(initial.configOptions.find(o => o.id === 'reasoning_effort')?.currentValue).toBe('medium');
+    const set = (value: string) => resumed.setSessionConfigOption({ sessionId, configId: 'reasoning_effort', value });
+    await set('medium');
+    expect(mappings.get(sessionId)?.effort).toBeUndefined();
+    await expect(set('high')).rejects.toThrow('fixed after the first prompt');
+    const automatic = await set('auto');
+    expect(automatic.configOptions.find(o => o.id === 'reasoning_effort')?.currentValue).toBe('auto');
+    expect(mappings.get(sessionId)?.effort).toBe('auto');
+    await expect(set('high')).rejects.toThrow('fixed after the first prompt');
+    resumed.close();
+    const restored = await create().resumeSession(params);
+    expect(restored.configOptions.find(o => o.id === 'reasoning_effort')?.currentValue).toBe('auto');
+  });
+
   it('keeps Top labels out of model IDs, respects filtered catalogs and reports creation errors', async () => {
     const model = { key: 'vendor/chosen', label: 'Example', description: 'Summary',
       cliModel: { topModel: true, efforts: ['low', 'high'], defaultEffort: 'high' } };
