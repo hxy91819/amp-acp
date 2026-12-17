@@ -74,6 +74,7 @@ Commit and push every completed, verified change, including documentation and co
 | `fix/zod-4-security` | `764c87bb` | `9a88e34a` | Internal; no upstream ticket |
 | `fix/amp-cli-models` | `9d5e653f` | `05ca9eec` | Internal; no upstream ticket |
 | `fix/amp-model-refresh` | `892896ce` | `dd985782` | [PR #124](https://github.com/tao12345666333/amp-acp/pull/124) |
+| `fix/amp-model-selection` | `fe4bbaad` | `ffb25937` | Adapted [#106](https://github.com/tao12345666333/amp-acp/pull/106) and [#113](https://github.com/tao12345666333/amp-acp/pull/113) |
 
 Use `$open-source-fork-maintenance` before upstream synchronization, aggregate rebuilding, or local packaging. It checks new worktrees, source commit changes, upstream changes, and upstream feedback before asking for a rebase or packaging decision. When a stable-release tag pattern is configured, rebase affected source branches onto the latest matching tag and rebuild from that tag. Unreleased commits on the upstream ref after that tag are debt unless the user chooses them. When the user explicitly declines a rebase, incremental packaging on the existing local baseline remains allowed, but the registry must retain the previous upstream baseline and the result must report the outstanding upstream debt.
 <!-- open-source-fork-maintenance:end -->

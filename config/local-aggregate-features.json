@@ -181,6 +181,18 @@
       "relatedIssues": [],
       "disposition": "reported",
       "reason": "PR #124 adapts stale catalog reuse and retry backoff to the upstream in-memory cache. Cross-process snapshots remain local to this fork."
+    },
+    {
+      "branch": "fix/amp-model-selection",
+      "lastPackaged": {
+        "sourceCommit": "fe4bbaade24b9226a511b0391dd53410a01cc932",
+        "aggregateCommit": "ffb25937ab782716f0c14eeef69cf85641b63173"
+      },
+      "specIssue": null,
+      "upstreamFeedback": [],
+      "relatedIssues": [],
+      "disposition": "internal",
+      "reason": "Adapt upstream #106 and #113 for explicit model selection and creation-only reasoning flags while retaining local modes, Top Models and the cross-process cache."
     }
   ]
 }
