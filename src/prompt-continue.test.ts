@@ -144,6 +144,8 @@ describe('AmpAcpAgent prompt() continue option', () => {
     const selector = selected.configOptions.find(o => o.id === 'amp-mode');
     expect(selector?.options[0]).toMatchObject({ name: '★ Example', value: model.key });
     expect(selected.configOptions.find(o => o.category === 'thought_level')?.currentValue).toBe('high');
+    const automatic = await set('reasoning_effort', 'auto');
+    expect(automatic.configOptions.find(o => o.category === 'thought_level')?.currentValue).toBe('auto');
     await expect(set('reasoning_effort', 'medium')).rejects.toThrow('Unsupported reasoning effort');
     await set('reasoning_effort', 'low');
     await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: 'test' }] })).rejects.toThrow('vendor/chosen: creation failed');
