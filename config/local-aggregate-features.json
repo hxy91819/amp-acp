@@ -163,6 +163,18 @@
       "relatedIssues": [],
       "disposition": "internal",
       "reason": "Offer available Amp CLI models alongside local modes when AMP_ACP_MODE_SOURCE=models."
+    },
+    {
+      "branch": "fix/amp-model-refresh",
+      "lastPackaged": {
+        "sourceCommit": "892896ce523abcd67aa8ee39450d6f48acc308b0",
+        "aggregateCommit": "dd985782cdb7b1ecd4a808708f9fd207d41bad93"
+      },
+      "specIssue": null,
+      "upstreamFeedback": [],
+      "relatedIssues": [],
+      "disposition": "internal",
+      "reason": "Reuse the last successful CLI catalog during temporary failures and limit retries across sessions."
     }
   ]
 }
