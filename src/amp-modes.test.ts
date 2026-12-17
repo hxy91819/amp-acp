@@ -65,23 +65,56 @@ describe('createAmpModeCatalog', () => {
     else process.env.AMP_ACP_MODE_SOURCE = originalModeSource;
   });
 
+  it('does not select built-in modes for a misspelled source', async () => {
+    process.env.AMP_ACP_MODE_SOURCE = 'models-typo';
+    try {
+      const result = await createAmpModeCatalog()(projectWithoutPlugin);
+      expect(result.modes).toEqual([]);
+      expect(result.diagnostic).toContain('AMP_ACP_MODE_SOURCE');
+    } finally {
+      delete process.env.AMP_ACP_MODE_SOURCE;
+    }
+  });
+
   it('refreshes available CLI models alongside modes and retries malformed output', async () => {
     const cli = path.join(fixtureDir, 'models.js');
     await writeFile(cli, `if (process.argv.slice(2).join(' ') !== 'models --json') process.exit(1);
       console.log(require('fs').readFileSync('catalog', 'utf8'));`);
-    const file = path.join(projectWithPlugin, 'catalog');
-    const catalog = createAmpModeCatalog({ modeSource: 'models', command: process.execPath, commandArgs: [cli] });
-    await writeFile(file, 'broken');
-    expect((await catalog(projectWithPlugin)).modes).toContainEqual(syntheticMode);
-    await writeFile(file, JSON.stringify({ models: [
-      { id: 'vendor/new', name: 'New', available: true },
-      { id: 'vendor/hidden', name: 'Hidden', available: false },
-      { id: 'vendor/new', name: 'Duplicate', available: true },
-      null,
-    ] }));
-    const { modes } = await catalog(projectWithPlugin);
-    expect(modes.map(m => m.key)).toEqual([...BUILTIN_AMP_MODES.map(m => m.key), syntheticMode.key, 'vendor/new']);
-    expect(modes.at(-1)?.label).toBe('New');
+    const project = path.join(fixtureDir, 'models-project');
+    const plugins = path.join(project, '.amp', 'plugins');
+    await mkdir(plugins, { recursive: true });
+    await writeFile(path.join(plugins, 'local.ts'), '// @amp-agent-mode {"key":"vendor/local","label":"Local"}\n');
+    const file = path.join(project, 'catalog');
+    const catalog = createAmpModeCatalog({
+      modeSource: 'models', command: process.execPath, commandArgs: [cli],
+      systemPluginDirectory: path.join(fixtureDir, 'no-system-plugin'),
+      globalPluginCacheDirectory: path.join(fixtureDir, 'no-global-plugin'),
+      trustPluginDiscovery: false,
+    });
+    const original = [ 'AMP_ACP_PERSONAL_PLUGIN_PATHS', 'AMP_ACP_WORKSPACE_PLUGIN_PATHS' ].map(key => [key, process.env[key]] as const);
+    for (const [key] of original) delete process.env[key];
+    try {
+      for (const invalid of ['broken', '{"models":[]}']) {
+        await writeFile(file, invalid);
+        const result = await catalog(project);
+        expect(result.diagnostic).toContain('amp models');
+        expect(result.modes.at(-1)?.key).toBe('vendor/local');
+      }
+      await writeFile(file, JSON.stringify({ models: [
+        { id: 'vendor/new', name: 'New', available: true },
+        { id: 'vendor/hidden', name: 'Hidden', available: false },
+        { id: 'vendor/new', name: 'Duplicate', available: true },
+        { id: 'vendor/local', name: 'Conflict', available: true },
+        { id: 'vendor-only', available: true },
+        { id: 'vendor/na me', available: true },
+        null,
+      ] }));
+      const { modes } = await catalog(project);
+      expect(modes.map(m => m.key)).toEqual([...BUILTIN_AMP_MODES.map(m => m.key), 'vendor/local', 'vendor/new']);
+      expect(modes.at(-1)?.label).toBe('New');
+    } finally {
+      for (const [key, value] of original) if (value !== undefined) process.env[key] = value;
+    }
   });
 
   it('discovers static plugin metadata per working directory and preserves the built-in modes', async () => {

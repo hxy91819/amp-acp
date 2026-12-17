@@ -460,9 +460,6 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
   const cache = new Map<string, { expiresAt: number; promise: Promise<AmpModeCatalogResult> }>();
 
   const discover = async (cwd: string): Promise<AmpModeCatalogResult> => {
-    if (modeSource !== 'local' && modeSource !== 'remote' && modeSource !== 'models') {
-      throw new Error('AMP_ACP_MODE_SOURCE must be local, models or remote.');
-    }
     const remoteKeys = modeSource === 'remote' ? await readRemoteDial(cwd) : undefined;
     if (remoteKeys?.length === 0) throw new Error('The saved remote Amp Dial is empty.');
     const diagnostics: string[] = [];
@@ -520,6 +517,9 @@ export function createAmpModeCatalog(options: AmpModeCatalogOptions = {}): AmpMo
   };
 
   return (cwd) => {
+    if (modeSource !== 'local' && modeSource !== 'remote' && modeSource !== 'models') {
+      return Promise.resolve({ modes: [], diagnostic: 'AMP_ACP_MODE_SOURCE must be local, models or remote.' });
+    }
     // The remote reader owns the shared Dial cache. Rebuild local labels for
     // each new/resumed session; existing sessions keep their own catalog.
     if (modeSource === 'remote') {
