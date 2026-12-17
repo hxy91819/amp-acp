@@ -17,7 +17,7 @@ This is an ACP (Agent Client Protocol) adapter that bridges Amp Code to ACP-comp
 - `src/retry-diagnostics.ts` — Writes categorized retry decisions and outcomes to stderr and bounded private JSONL logs, excluding raw inputs and error bodies
 - `src/state-directory.ts` — Resolves the shared adapter state directory for durable thread mappings, images, and diagnostics
 - `src/thread-mapping-store.ts` — Persists durable ACP-session-to-Amp-thread mappings and idle-fork source references for resume and lifecycle operations
-- `src/amp-modes.ts` — Builds session mode selectors from local plugin metadata or the saved remote Dial
+- `src/amp-modes.ts` — Builds session mode selectors from local plugin metadata, available CLI models or the saved remote Dial
 - `src/amp-remote-dial.ts` — Reads Amp's internal `getUserInfo` Dial using CLI credentials; owns authentication refresh, validation, and a credential-scoped 5-minute disk cache shared across sessions/processes
 - `src/to-acp.ts` — Converts Amp stream events to ACP `sessionUpdate` notifications
 - `src/mcp-config.ts` — Converts ACP MCP server configs to Amp SDK format
@@ -71,6 +71,7 @@ Commit and push every completed, verified change, including documentation and co
 | `fix/amp-provider-error-retry` | `7814a38a` | `c7b57cf4` | Internal; no upstream ticket |
 | `fix/amp-overload-retry-logs` | `7cf2e2db` | `075a26dc` | Internal; no upstream ticket |
 | `fix/zod-4-security` | `764c87bb` | `9a88e34a` | Internal; no upstream ticket |
+| `fix/amp-cli-models` | `9d5e653f` | `05ca9eec` | Internal; no upstream ticket |
 
 Use `$open-source-fork-maintenance` before upstream synchronization, aggregate rebuilding, or local packaging. It checks new worktrees, source commit changes, upstream changes, and upstream feedback before asking for a rebase or packaging decision. When a stable-release tag pattern is configured, rebase affected source branches onto the latest matching tag and rebuild from that tag. Unreleased commits on the upstream ref after that tag are debt unless the user chooses them. When the user explicitly declines a rebase, incremental packaging on the existing local baseline remains allowed, but the registry must retain the previous upstream baseline and the result must report the outstanding upstream debt.
 <!-- open-source-fork-maintenance:end -->

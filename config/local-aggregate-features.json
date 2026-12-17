@@ -151,6 +151,18 @@
       "relatedIssues": [],
       "disposition": "internal",
       "reason": "Force zod to 4.6.7 for CVE-2023-54404 (GHSA-mrhx-c7xc-m3w5); the root override replaces the vulnerable 3.25.76 transitive install while a tsconfig paths shim keeps @ampcode/sdk's zod v3 types precise. No upstream ticket has been filed."
+    },
+    {
+      "branch": "fix/amp-cli-models",
+      "lastPackaged": {
+        "sourceCommit": "9d5e653f5c6448bde61d6a954bab794547330e1c",
+        "aggregateCommit": "05ca9eec25fdd457327136e55d2a5a7f6225bef0"
+      },
+      "specIssue": null,
+      "upstreamFeedback": [],
+      "relatedIssues": [],
+      "disposition": "internal",
+      "reason": "Offer available Amp CLI models alongside local modes when AMP_ACP_MODE_SOURCE=models."
     }
   ]
 }
