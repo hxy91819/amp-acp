@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtemp, mkdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +38,11 @@ describe('createAmpModeCatalog', () => {
   let sideEffectMarker = '';
   const originalModeKeys = process.env.AMP_ACP_MODE_KEYS;
   const originalModeSource = process.env.AMP_ACP_MODE_SOURCE;
+  const originalApiKey = process.env.AMP_API_KEY;
+  afterEach(() => {
+    if (originalApiKey === undefined) delete process.env.AMP_API_KEY;
+    else process.env.AMP_API_KEY = originalApiKey;
+  });
 
   beforeAll(async () => {
     delete process.env.AMP_ACP_MODE_KEYS;
@@ -87,6 +92,7 @@ describe('createAmpModeCatalog', () => {
     const file = path.join(project, 'catalog');
     const catalog = createAmpModeCatalog({
       modeSource: 'models', command: process.execPath, commandArgs: [cli],
+      modelCacheDirectory: false,
       systemPluginDirectory: path.join(fixtureDir, 'no-system-plugin'),
       globalPluginCacheDirectory: path.join(fixtureDir, 'no-global-plugin'),
       trustPluginDiscovery: false,
@@ -115,6 +121,50 @@ describe('createAmpModeCatalog', () => {
     } finally {
       for (const [key, value] of original) if (value !== undefined) process.env[key] = value;
     }
+  });
+
+  it('keeps the last successful models across sessions, backs off and accepts removals on recovery', async () => {
+    process.env.AMP_API_KEY = 'fixture-a';
+    const cli = path.join(fixtureDir, 'refresh.js');
+    await writeFile(cli, `const fs = require('fs'); fs.appendFileSync('calls', 'x');
+      console.log(fs.readFileSync('response', 'utf8'));`);
+    const file = path.join(projectWithoutPlugin, 'response');
+    const respond = (id: string) => writeFile(file, JSON.stringify({ models: [{ id, available: true }] }));
+    let now = Date.now();
+    const catalog = () => createAmpModeCatalog({
+      modeSource: 'models', command: process.execPath, commandArgs: [cli],
+      modelCacheDirectory: path.join(fixtureDir, 'model-cache'), now: () => now,
+      systemPluginDirectory: path.join(fixtureDir, 'empty'), trustPluginDiscovery: false,
+    });
+    const open = () => catalog()(projectWithoutPlugin);
+    const calls = () => Bun.file(path.join(projectWithoutPlugin, 'calls')).text();
+    await respond('test/first');
+    const first = catalog();
+    await Promise.all([first(projectWithoutPlugin), first(projectWithoutPlugin)]);
+    expect((await open()).modes.at(-1)?.key).toBe('test/first');
+    expect(await calls()).toBe('x');
+    now += 60_001;
+    await writeFile(file, 'offline');
+    const stale = await open();
+    expect(stale.modes.at(-1)?.key).toBe('test/first');
+    expect(stale.diagnostic).toContain('cached');
+    await respond('test/next');
+    now += 29_999;
+    expect((await open()).modes.at(-1)?.key).toBe('test/first');
+    expect(await calls()).toBe('xx');
+    now += 1;
+    const refreshed = await open();
+    expect(refreshed.modes.at(-1)?.key).toBe('test/next');
+    expect(refreshed.modes.some(m => m.key === 'test/first')).toBe(false);
+    expect(await calls()).toBe('xxx');
+    await writeFile(file, 'offline');
+    process.env.AMP_API_KEY = 'fixture-b';
+    expect((await first(projectWithoutPlugin)).modes.some(m => m.key === 'test/next')).toBe(false);
+    await open();
+    expect(await calls()).toBe('xxxx');
+    process.env.AMP_API_KEY = 'fixture-a';
+    now += 86_400_000;
+    expect((await open()).modes.some(m => m.key === 'test/next')).toBe(false);
   });
 
   it('discovers static plugin metadata per working directory and preserves the built-in modes', async () => {
